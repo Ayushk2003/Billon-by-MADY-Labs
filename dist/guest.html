@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#18352b">
+  <title>Table ordering · Billon by MADY Labs</title>
+  <link rel="stylesheet" href="workspace.css">
+  <script type="module" src="guest.js"></script>
+</head>
+<body>
+  <header class="sidebar">
+    <span class="wordmark">
+      <span class="brand-mark" aria-hidden="true">B</span>
+      <span>Billon <small>by MADY Labs</small></span>
+    </span>
+  </header>
+  <main id="app-view" class="workspace">
+    <header>
+      <h1 id="heading" tabindex="-1">Table ordering</h1>
+      <p class="muted" id="instructions">Choose what you would like to order. Staff will confirm your request at the table.</p>
+    </header>
+    <p id="notice" role="status" aria-atomic="true">Loading the menu…</p>
+    <form id="guest-order" class="stack" hidden>
+      <div id="menu" class="grid"></div>
+      <div class="panel">
+        <p class="row"><span>Estimated subtotal</span> <strong id="subtotal">₹0.00</strong></p>
+        <button id="submit-order" type="submit" disabled>Request order</button>
+      </div>
+    </form>
+    <noscript><p class="panel">Enable JavaScript to use table ordering, or ask staff to take your order.</p></noscript>
+  </main>
+</body>
+</html>
