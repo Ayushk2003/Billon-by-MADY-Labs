@@ -117,20 +117,58 @@ export function configureBill(order, {discount=null,taxRate=0}) {
   order.taxRate=taxRate;
 }
 
-export function settle(order, tenderOrArray, now) {
+export function paymentReference(tender, value) {
+  if(value===undefined || (typeof value==='string' && !value.trim())) return '';
+  if(!['Card','UPI'].includes(tender) || typeof value!=='string' ||
+    !/^[A-Za-z0-9._:/-]{1,64}$/.test(value.trim())) {
+    throw Error('Enter a valid card or UPI transaction reference of up to 64 characters.');
+  }
+  return value.trim().toUpperCase();
+}
+
+export function requireUniqueReference(db, tender, reference) {
+  if(reference && db.orders.some(order=>order.payments?.some(payment=>
+    payment.tender===tender && payment.reference===reference
+  ))) throw Error('This transaction reference is already recorded for that payment method.');
+}
+
+export function verifyPayment(db, order, tender, value, now) {
+  const reference=paymentReference(tender,value);
+  if(!reference || !order.paid || !['Paid','Refunded'].includes(order.status)) {
+    throw Error('Choose a settled digital payment and enter its transaction reference.');
+  }
+  const payments=order.payments || [{tender:order.tender,amount:total(order)}];
+  const sameTender=payments.filter(entry=>entry.tender===tender);
+  const unreferenced=sameTender.filter(entry=>!entry.reference);
+  const payment=sameTender.find(entry=>entry.reference===reference) ||
+    (unreferenced.length===1 ? unreferenced[0] : null);
+  if(!payment) throw Error('No matching digital payment was recorded on this order.');
+  if(!payment.reference) {
+    requireUniqueReference(db,tender,reference);
+    payment.reference=reference;
+  }
+  payment.verifiedAt??=now;
+  order.payments=payments;
+}
+
+export function settle(order, tenderOrArray, now, reference) {
   if(!canEditOrder(order) || !order.tickets?.length || hasUnsentLines(order)) {
     throw Error('Send all items to the kitchen before settling.');
   }
   const amount=total(order);
   const split=Array.isArray(tenderOrArray);
-  const payments=split?tenderOrArray:[{tender:tenderOrArray,amount}];
+  const payments=split?tenderOrArray:[{tender:tenderOrArray,amount,reference}];
   if(!payments.length || payments.length>10 || payments.some(entry=>!entry || !tenders.includes(entry.tender) ||
     !Number.isSafeInteger(entry.amount) || entry.amount<(split?1:0) || entry.amount>amount)) {
     throw Error('Enter a valid payment method and amount.');
   }
   if(payments.reduce((sum,entry)=>sum+entry.amount,0)!==amount) throw Error('The payments must equal the bill total.');
+  const recordedPayments=payments.map(({tender,amount,reference})=>{
+    const normalized=paymentReference(tender,reference);
+    return normalized ? {tender,amount,reference:normalized} : {tender,amount};
+  });
   order.status='Paid';
-  order.payments=payments.map(({tender,amount})=>({tender,amount}));
+  order.payments=recordedPayments;
   order.tender=payments.length>1?'Split':payments[0].tender;
   order.paid=now;
 }

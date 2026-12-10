@@ -201,6 +201,7 @@ function guestOrder(request, lines) {
     const snapshot = state();
     if (tableInUse(snapshot, table)) throw error(409, 'This table already has an open order. Ask staff to add items.');
     const orderId = apply(snapshot, 'order', { source: 'Dine-in', table }, now);
+    snapshot.orders.at(-1).guestRequested = true;
     for (const [id, qty] of items) {
       for (let i = 0; i < qty; i++) apply(snapshot, 'line', { orderId, id, delta: 1 }, now);
     }

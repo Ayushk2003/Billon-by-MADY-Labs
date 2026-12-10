@@ -6,7 +6,7 @@ const permissions = {
   kitchen: ['ticket'],
 };
 const types = new Set([
-  ...Object.values(permissions).flat(),'void','refund','restock','price','toggle','staff','task','task-toggle',
+  ...Object.values(permissions).flat(),'void','refund','pay-verify','restock','price','toggle','staff','task','task-toggle',
   'ingredient','menu-add','ops-vendor','ops-purchase','ops-receive','ops-reconcile','ops-customer',
 ]);
 export const allowed=(role,type)=>types.has(type)&&(role==='manager'||permissions[role]?.includes(type)===true);
@@ -64,13 +64,25 @@ export function applyCommand(db,type,p,now) {
     }
     case 'payment': {
       const order=current();
+      if(p.expectedTotal!==undefined) check(String(orders.total(order))===p.expectedTotal,'The bill changed. Refresh and confirm the new total before recording payment.');
+      const reference=orders.paymentReference(p.tender,p.reference);
+      orders.requireUniqueReference(db,p.tender,reference);
       if(p.secondAmount) {
         const amount=paise(p.secondAmount);
         check(amount>0&&amount<orders.total(order)&&p.tender!==p.secondTender,'Choose different tenders and enter a partial amount.');
-        orders.settle(order,[{tender:p.tender,amount:orders.total(order)-amount},{tender:p.secondTender,amount}],now);
-      } else orders.settle(order,p.tender,now);
+        const secondReference=orders.paymentReference(p.secondTender,p.secondReference);
+        orders.requireUniqueReference(db,p.secondTender,secondReference);
+        orders.settle(order,[
+          {tender:p.tender,amount:orders.total(order)-amount,reference},
+          {tender:p.secondTender,amount,reference:secondReference},
+        ],now);
+      } else {
+        check(!p.secondReference,'Enter a split amount before adding a second transaction reference.');
+        orders.settle(order,p.tender,now,reference);
+      }
       break;
     }
+    case 'pay-verify': orders.verifyPayment(db,current(),p.tender,p.reference,now); break;
     case 'void': orders.voidOrder(db,current(),clean(p.reason,160),now); break;
     case 'refund': orders.refundOrder(current(),clean(p.reason,160),now); break;
     case 'merge': {

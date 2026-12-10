@@ -1,0 +1,17 @@
+{
+  "name": "billon-smooth-controls",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild island.tsx --bundle --minify --format=esm --jsx=automatic --target=es2022 --outfile=../../dist/smooth-controls.mjs"
+  },
+  "dependencies": {
+    "@base-ui/react": "1.9.0",
+    "motion": "15.0.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

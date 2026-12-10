@@ -8,7 +8,7 @@ const notice=document.querySelector('#notice');
 const money=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2});
 const tables=Array.from({length:8},(_,i)=>'T'+(i+1));
 const operations=['purchases','cash','reconciliation','customers'];
-const allPages=['service','kitchen','stock','insights','orders','menu','team','activity','group',...operations];
+const allPages=['service','kitchen','stock','insights','orders','menu','team','activity','group','payments',...operations];
 const nav=document.querySelector('.workspace-nav');
 const mode=document.querySelector('.demo-badge');
 const retry=document.querySelector('#retry-action');
@@ -27,6 +27,10 @@ const pages=()=>role==='kitchen'?['kitchen']:role==='cashier'?['service','orders
 const paymentLines=o=>o.payments||[{tender:o.tender,amount:total(o)}];
 let selected=null;
 let query='';
+let stationFilter='';
+let spatialFloor=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+let smoothCleanup;
+let smoothModule;
 let db;
 const cash=(value)=>money.format(value/100);
 const esc=(value)=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -74,6 +78,7 @@ async function update(type,payload,message,replaying=false) {
       const response=await api('commands',envelope);
       clearPendingCommand();
       db=response.state;
+      connection('Outlet connected');
       result=response.result;
     } else if(navigator.locks) await navigator.locks.request(storeKey,action);
     else action();
@@ -83,6 +88,7 @@ async function update(type,payload,message,replaying=false) {
     if(focused) root.focus();
   } catch(error) {
     if(shared&&pendingCommand&&(!error.status||error.status>=500)) {
+      connection('Action awaiting confirmation','uncertain');
       report('Billon could not confirm the action. Resolve it using Retry action.',true);
       retry.hidden=false;
       retry.focus();
@@ -92,6 +98,14 @@ async function update(type,payload,message,replaying=false) {
       report(error.message,true);
     }
   } finally {busy=false;}
+}
+
+function connection(message,state='online') {
+  const status=document.querySelector('#connection-state');
+  if(!status) return;
+  status.hidden=false;
+  if(status.textContent!==message) status.textContent=message;
+  status.dataset.state=state;
 }
 
 function clearPendingCommand() {
@@ -108,23 +122,27 @@ retry.addEventListener('click',()=>{
 function service() {
   const active=db.orders.filter(o=>!['Paid','Cancelled','Refunded'].includes(o.status));
   const current=db.orders.find(o=>o.id===selected);
-  const open=active.map(o=>`<button class="secondary" data-action="select" data-id="${o.id}" aria-pressed="${o.id===selected}">${orderName(o)} · ${esc(o.table||o.source)} · ${o.status}</button>`).join('');
+  const open=db.orders.filter(o=>canEditOrder(o)||committed(o)).sort((a,b)=>Number(Boolean(b.guestRequested&&b.status==='Draft'))-Number(Boolean(a.guestRequested&&a.status==='Draft'))).map(o=>`<button class="secondary" data-action="select" data-id="${o.id}" aria-pressed="${o.id===selected}">${orderName(o)} · ${esc(o.table||o.source)} · ${o.guestRequested&&o.status==='Draft'?'Guest request':o.status==='Paid'?'Paid · kitchen active':o.status}</button>`).join('');
   const floor=tables.map(name=>{
     const order=active.find(o=>o.source==='Dine-in'&&o.table===name);
-    return `<button class="secondary floor-tile" data-action="${order?'select':'table'}" data-id="${order?.id||name}"><strong>${name}</strong><span>${order?'Open':'Available'}</span></button>`;
+    return `<button class="secondary floor-tile" data-action="${order?'select':'table'}" data-id="${order?.id||name}" aria-pressed="${Boolean(order&&order.id===selected)}" data-occupied="${Boolean(order)}"><strong>${name}</strong><span class="table-state">${order?esc(order.status):'Available'}</span></button>`;
   }).join('');
-  return head('Service','Open a table, build an order, and send it to the right station.')+
-    `<section class="panel stack"><div class="toolbar"><h2>Floor plan</h2><span class="muted">${active.filter(o=>o.source==='Dine-in').length} of ${tables.length} tables open</span></div><div class="floor">${floor}</div>
-    <form class="row" data-form="order"><label>Order channel <select name="source"><option>Takeaway</option><option>Online</option></select></label><label>Online reference <input name="reference" maxlength="60" placeholder="Required for online orders"></label><button>Open order</button></form>
+  const inKitchen=db.orders.filter(committed).flatMap(o=>o.tickets).filter(t=>t.status!=='Ready').length;
+  const readyToPay=active.filter(o=>o.tickets?.length&&!hasUnsentLines(o)).length;
+  return head('Service','Manage tables, kitchen handoffs and bills from the counter.')+
+    `<div class="service-tools" aria-label="Current service"><span>${active.length} open orders</span><span>${inKitchen} kitchen tickets in progress</span><span>${readyToPay} bills ready to pay</span></div>
+    <div class="service-desk"><div class="service-main stack"><section class="panel stack floor-panel"><div class="floor-heading"><div><h2>Floor plan</h2><p>${active.filter(o=>o.source==='Dine-in').length} of ${tables.length} tables open</p></div><div class="floor-modes" data-smooth-controls aria-label="Floor view"><button class="secondary floor-view" data-action="floor-view" data-mode="flat" aria-pressed="${!spatialFloor}">Flat</button><button class="secondary floor-view" data-action="floor-view" data-mode="spatial" aria-pressed="${spatialFloor}">3D view</button></div></div>
+    <div id="billon-floor-panel" class="floor-stage ${spatialFloor?'is-spatial':''}"><div class="floor ${spatialFloor?'floor-spatial':''}">${floor}</div></div>
+    <details class="service-options"><summary>Takeaway or online order</summary><form class="row" data-form="order"><label>Order channel <select name="source"><option>Takeaway</option><option>Online</option></select></label><label>Online reference <input name="reference" maxlength="60" placeholder="Required for online orders"></label><button>Open order</button></form></details>
     ${open?'<div class="row">'+open+'</div>':''}
     ${shared&&tables.some(name=>!active.some(o=>o.table===name))?`<details ${guestLink?'open':''}><summary>Guest ordering link</summary>
       <form class="row" data-form="guest-link"><label>Available table <select name="table">${tables.filter(name=>!active.some(o=>o.table===name)).map(name=>`<option>${name}</option>`).join('')}</select></label><button class="secondary">Create guest link</button></form>
       ${guestLink?`<p>Share this one-time link for ${esc(guestLink.table)}. It expires at ${time(guestLink.expiresAt)}.</p><canvas id="guest-qr" role="img" aria-label="Guest menu QR code for ${esc(guestLink.table)}"></canvas><p><a href="${esc(guestLink.url)}" target="_blank" rel="noopener noreferrer">Open guest menu</a></p><label>Share link <input readonly value="${esc(guestLink.url)}"></label>`:''}
     </details>`:''}</section>
-    <div class="split"><section class="panel stack"><h2>Menu</h2>
+    <section class="panel stack"><h2>Menu</h2>
     <label>Find an item <input type="search" id="menu-search" value="${esc(query)}" placeholder="Search dishes and drinks"></label>
-    <div class="tiles" id="menu-results">${menuTiles(current)}</div></section>
-    <section class="panel stack">${current?orderPanel(current):'<h2>Current order</h2>'+empty('Open a table or select an order to get started.')}</section></div>`;
+    <div class="tiles menu-catalog" id="menu-results">${menuTiles(current)}</div></section></div>
+    <section class="panel stack service-bill">${current?orderPanel(current):'<h2>Current order</h2>'+empty('Open a table or select an order to get started.')}</section></div>`;
 }
 
 function menuTiles(current) {
@@ -134,6 +152,7 @@ function menuTiles(current) {
 
 function orderPanel(o) {
   const draft=o.status==='Draft';
+  const kitchenStatus=o.tickets?.length?(o.tickets.every(ticket=>ticket.status==='Ready')?'Ready':'In progress'):'Not sent';
   const pending=['Queued','Preparing','Ready'].includes(o.status);
   const unsent=hasUnsentLines(o);
   const amounts=billTotals(o);
@@ -142,27 +161,55 @@ function orderPanel(o) {
   const lines=o.lines.map(line=>`<div class="order-line"><div><strong>${esc(line.name)}</strong><br><span class="muted">${line.qty} × ${cash(line.price)}</span></div>
     <span>${cash(line.qty*line.price)}</span>
     ${canEditOrder(o)&&(line.sentQty??(o.tickets?.length?line.qty:0))<line.qty?`<button class="secondary" data-action="remove" data-id="${esc(line.id)}" aria-label="Remove one ${esc(line.name)}">−</button>`:''}</div>`).join('');
-  return `<div class="toolbar"><h2>${orderName(o)} · ${esc(o.table||o.source)}</h2>${badge(o.status)}</div>
+  return `<div class="toolbar"><h2 tabindex="-1">${orderName(o)} · ${esc(o.table||o.source)}</h2>${badge(o.status)}</div>
+    <div class="row"><span>Kitchen ${esc(kitchenStatus)}</span><span>Bill ${o.paid?(o.refunded?'Refunded':'Recorded'):'Unpaid'}</span></div>
+    ${draft&&o.guestRequested?'<p class="muted">Review this guest request before sending it to the kitchen.</p>':''}
     ${lines||empty('Add items from the menu.')}
     ${amounts.discount||amounts.tax?`<div class="toolbar"><span>Subtotal ${cash(amounts.subtotal)}</span><span>Discount ${cash(amounts.discount)}</span><span>Tax ${cash(amounts.tax)}</span></div>`:''}
     <div class="toolbar order-total"><strong>Total</strong><strong>${cash(amounts.total)}</strong></div>
     ${canEditOrder(o)?`<div class="row"><button data-action="send" ${unsent?'':'disabled'}>${draft?'Send to kitchen':'Send new items'}</button>${draft?'<button class="secondary danger" data-action="cancel">Cancel draft</button>':''}</div>`:''}
     ${draft&&o.source==='Dine-in'&&draftTables.length?`<form class="row" data-form="merge"><label>Merge draft table <select name="from">${draftTables.map(row=>`<option value="${row.id}">${esc(row.table)}</option>`).join('')}</select></label><button class="secondary">Merge into ${esc(o.table)}</button></form>`:''}
     ${(draft||pending)&&o.lines.length?`<details><summary>Tax and discount</summary><form class="row" data-form="bill"><label>Tax % <input name="tax" type="number" min="0" max="100" step=".01" value="${(o.taxRate||0)/100}"></label><label>Discount type <select name="discountType"><option value="fixed">₹ off</option><option value="percent" ${o.discount?.type==='percent'?'selected':''}>% off</option></select></label><label>Discount <input name="discount" type="number" min="0" step=".01" value="${(o.discount?.value||0)/100}"></label><button class="secondary">Update bill</button></form></details>`:''}
-    ${pending&&!unsent?`<form class="stack" data-form="payment"><div class="row"><label>Payment method <select name="tender">${tenderOptions}</select></label><button>Record payment</button></div><details><summary>Split payment</summary><div class="row"><label>Second method <select name="secondTender"><option>UPI</option><option>Card</option><option>Cash</option></select></label><label>Second amount ₹ <input name="secondAmount" type="number" min=".01" step=".01"></label></div></details></form>`:''}
+    ${pending&&!unsent?`<form class="stack" data-form="payment"><input type="hidden" name="expectedTotal" value="${amounts.total}"><div class="row"><label>Payment method <select name="tender">${tenderOptions}</select></label><label>Card or UPI reference <input name="reference" maxlength="64" autocomplete="off" disabled></label><button>Record payment</button></div><details><summary>Split payment</summary><div class="row"><label>Second method <select name="secondTender"><option>UPI</option><option>Card</option><option>Cash</option></select></label><label>Second amount ₹ <input name="secondAmount" type="number" min=".01" step=".01"></label><label>Second card or UPI reference <input name="secondReference" maxlength="64" autocomplete="off"></label></div></details></form><p class="muted">Collect funds separately, then record the tender here.</p>`:''}
     ${pending&&can('void')?`<details><summary>Void order</summary><form class="row" data-form="void"><label>Reason <input name="reason" required maxlength="160"></label><button class="secondary danger">Void order</button></form></details>`:''}
     ${o.status==='Paid'?`<p>Paid via ${esc(paymentLines(o).map(line=>line.tender).join(' + '))}</p><button class="secondary" data-action="receipt" data-id="${o.id}">Print receipt</button>`:''}`;
 
 }
 
 function kitchen() {
-  const tickets=db.orders.filter(committed).flatMap(o=>o.tickets.map((ticket,index)=>({o,ticket,index})));
-  return head('Kitchen','Prepare orders by station and mark each ticket ready.')+
-    (tickets.length?`<div class="tiles">${tickets.map(({o,ticket,index})=>`<article class="panel stack"><div class="toolbar"><h2>${orderName(o)} · ${esc(ticket.station)}</h2>${badge(ticket.status)}</div>
-      <p class="muted">${esc(o.table||o.source)} · ${time(ticket.sent||o.sent)}</p>
+  const tickets=db.orders.filter(committed).flatMap(o=>o.tickets.map((ticket,index)=>({o,ticket,index})))
+    .sort((a,b)=>(a.ticket.sent||a.o.sent).localeCompare(b.ticket.sent||b.o.sent));
+  const stations=[...new Set(tickets.map(({ticket})=>ticket.station))].sort();
+  if(stationFilter&&!stations.includes(stationFilter)) stationFilter='';
+  const shown=tickets.filter(({ticket})=>!stationFilter||ticket.station===stationFilter);
+  const lane=(status,label)=>{
+    const entries=shown.filter(({ticket})=>ticket.status===status);
+    return `<section class="kitchen-lane"><h2>${label} <span class="muted">(${entries.length})</span></h2>${entries.map(({o,ticket,index})=>
+      `<article class="panel stack"><div class="toolbar"><h3>${esc(o.table||o.source)} · ${esc(ticket.station)}</h3></div>
+      <p class="muted">${orderName(o)} · ${time(ticket.sent||o.sent)}</p>
       <ul>${(ticket.lines||o.lines.filter(line=>line.station===ticket.station)).map(line=>`<li>${line.qty} × ${esc(line.name)}</li>`).join('')}</ul>
-      <button class="secondary" data-action="kot" data-id="${o.id}" data-index="${index}">Print kitchen ticket</button>
-      ${ticket.status!=='Ready'?`<button data-action="ticket" data-id="${o.id}" data-index="${index}">${ticket.status==='Queued'?'Start preparing':'Mark ready'}</button>`:''}</article>`).join('')}</div>`:empty('No open kitchen tickets.'));
+      <div class="row">${status!=='Ready'?`<button data-action="ticket" data-id="${o.id}" data-index="${index}">${status==='Queued'?'Start preparing':'Mark ready'}</button>`:''}
+      <button class="secondary" data-action="kot" data-id="${o.id}" data-index="${index}">Print ticket</button></div></article>`).join('')||empty('No tickets here.')}</section>`;
+  };
+  return head('Kitchen','Work oldest tickets first or focus on one station.')+
+    `<label class="station-filter">Station <select id="station-filter"><option value="">All stations</option>${stations.map(station=>`<option ${station===stationFilter?'selected':''}>${esc(station)}</option>`).join('')}</select></label>
+    <div class="kitchen-board">${lane('Queued','Waiting')}${lane('Preparing','Preparing')}${lane('Ready','Ready')}</div>`;
+}
+
+function payments() {
+  const rows=db.orders.filter(o=>o.paid).slice().reverse().flatMap(o=>
+    paymentLines(o).filter(line=>['Card','UPI'].includes(line.tender)).map(line=>[o,line]));
+  const verified=rows.filter(([,line])=>line.verifiedAt).length;
+  return head('Payment review','Match recorded Card and UPI tenders against the provider’s transaction records.')+
+    `<div class="service-tools"><span>${rows.length-verified} to verify</span><span>${verified} verified by staff</span></div>
+     <section class="panel stack payment-review"><h2>Recorded digital tenders</h2>
+      <p class="muted">Verification records your check. Provider settlements and refunds are handled separately.</p>
+      ${rows.length?table(['Order','Tender','Amount','Reference','Review'],rows.map(([o,line])=>[
+        orderName(o)+(o.refunded?' · Refunded':''),line.tender,cash(line.amount),esc(line.reference)||'Missing',
+        line.verifiedAt?esc(time(line.verifiedAt)):
+        `<form class="row" data-form="pay-verify"><input type="hidden" name="orderId" value="${o.id}"><input type="hidden" name="tender" value="${line.tender}">
+         <label>Provider reference <input required maxlength="64" name="reference" autocomplete="off"></label><button class="secondary">Verify</button></form>`
+      ])):empty('No digital tenders recorded yet.')}</section>`;
 }
 
 function stock() {
@@ -222,6 +269,7 @@ function activity() {
 }
 
 function render() {
+  unmountSmoothControls();
   const current=page();
   document.querySelectorAll('nav a[href^="#"]').forEach(a=>{
     if(a.hash==='#'+current) a.setAttribute('aria-current','page');
@@ -231,10 +279,41 @@ function render() {
   mode.textContent=shared?username+' · '+role:'Demo workspace';
   const ui={head,table,esc,cash,badge,empty};
   root.innerHTML=operations.includes(current)?renderOperations(current,db,ui):
-    {service,kitchen,stock,insights,orders,menu,team,activity,group:()=>renderGroup(groupReports,ui)}[current]();
+    {service,kitchen,stock,insights,orders,menu,team,activity,payments,group:()=>renderGroup(groupReports,ui)}[current]();
+  if(current==='service') mountFloorControls();
   if(current==='service'&&guestLink) renderGuestQr();
   if(current==='stock') root.insertAdjacentHTML('beforeend',`<section class="panel stack"><h2>Add ingredient</h2><form class="row" data-form="ingredient"><label>Name <input name="name" required maxlength="60"></label><label>Unit <input name="unit" required maxlength="12"></label><label>Initial quantity <input name="qty" type="number" min="0" required></label><label>Low threshold <input name="low" type="number" min="0" required></label><button>Add ingredient</button></form></section>`);
   if(current==='menu') root.insertAdjacentHTML('beforeend',`<section class="panel stack"><h2>Add menu item</h2><form class="stack" data-form="menu-add"><div class="row"><label>Name <input name="name" required maxlength="60"></label><label>Station <input name="station" required maxlength="32"></label><label>Price ₹ <input name="price" required type="number" min="1" step=".01"></label></div><details><summary>Ingredients per serving</summary><div class="row">${db.stock.map(item=>`<label>${esc(item.name)} (${esc(item.unit)}) <input name="recipe-${esc(item.id)}" type="number" min="0"></label>`).join('')}</div></details><div><button>Add item</button></div></form></section>`);
+}
+
+function unmountSmoothControls() {
+  smoothCleanup?.();
+  smoothCleanup=undefined;
+}
+
+async function mountFloorControls() {
+  const controls=root.querySelector('[data-smooth-controls]');
+  if(!controls) return;
+  try {
+    smoothModule??=import('./smooth-controls.mjs');
+    const {mountSmoothControls}=await smoothModule;
+    if(controls.isConnected) {
+      smoothCleanup=mountSmoothControls(root);
+      linkFloorPanel();
+    }
+  } catch {
+    // The paired native buttons remain usable if the enhancement cannot load.
+  }
+}
+
+function linkFloorPanel() {
+  const tabs=root.querySelectorAll('[data-smooth-controls] [role="tab"]');
+  const active=[...tabs].find(tab=>tab.getAttribute('aria-selected')==='true');
+  const panel=root.querySelector('#billon-floor-panel');
+  if(!active||!panel) return;
+  for(const tab of tabs) tab.setAttribute('aria-controls',panel.id);
+  panel.setAttribute('role','tabpanel');
+  panel.setAttribute('aria-labelledby',active.id);
 }
 
 async function renderGuestQr() {
@@ -322,10 +401,19 @@ root.addEventListener('click',event=>{
   const {action,id,index}=button.dataset;
   const current=selected;
   switch(action){
+    case 'floor-view':
+      spatialFloor=button.dataset.mode==='spatial';
+      root.querySelector('.floor-stage').classList.toggle('is-spatial',spatialFloor);
+      root.querySelector('.floor').classList.toggle('floor-spatial',spatialFloor);
+      for(const mode of root.querySelectorAll('[data-action="floor-view"]')) {
+        mode.setAttribute('aria-pressed',String(mode===button));
+      }
+      linkFloorPanel();
+      break;
     case 'select':
       selected=Number(id);
       render();
-      root.querySelector('button[aria-pressed="true"]')?.focus();
+      root.querySelector('.service-bill h2')?.focus();
       break;
     case 'table': update('order',{source:'Dine-in',table:id},'Table opened.'); break;
     case 'add':
@@ -368,8 +456,11 @@ root.addEventListener('submit',async event=>{
     return;
   }
   if(type==='guest-link') {
+    if(busy||pendingCommand) return;
+    busy=true;
     try {guestLink=await api('guest-links',data);report('Guest link created.');render();root.focus();}
     catch(error) {if(error.status===401)showLogin();report(error.message,true);}
+    finally {busy=false;}
     return;
   }
   if(type==='report-date') {reportDate=data.date;render();root.focus();return;}
@@ -380,11 +471,15 @@ root.addEventListener('submit',async event=>{
   }
   update(type,{orderId:selected,...data},({
     order:'Order opened.',payment:'Payment recorded.',restock:'Stock received.',price:'Price saved.',
-    void:'Order voided.',refund:'Refund recorded.',bill:'Bill updated.',merge:'Draft tables merged.',
+    'pay-verify':'Tender verified.',void:'Order voided.',refund:'Refund recorded.',bill:'Bill updated.',merge:'Draft tables merged.',
   })[type]||'Saved.');
 });
 
 function showLogin() {
+  unmountSmoothControls();
+  stationFilter='';
+  const status=document.querySelector('#connection-state');
+  if(status) status.hidden=true;
   clearPendingCommand();
   revision++;
   selected=null;
@@ -404,6 +499,7 @@ async function sync() {
   const response=await api('state');
   if(busy||version!==revision) return;
   const changed=JSON.stringify(db)!==JSON.stringify(response.state);
+  connection('Outlet connected');
   role=response.role;
   username=response.username;
   nav.hidden=false;
@@ -420,6 +516,17 @@ document.querySelector('#logout').addEventListener('click',async()=>{
   finally {busy=false;}
 });
 document.querySelector('a[href="#app-view"]').addEventListener('click',event=>{event.preventDefault();root.focus();});
+root.addEventListener('change',event=>{
+  const target=event.target;
+  if(target.name==='tender'||target.name==='secondTender') {
+    const input=target.form?.elements[target.name==='tender'?'reference':'secondReference'];
+    if(input) {input.disabled=target.value==='Cash';if(input.disabled) input.value='';}
+  }
+  if(target.id!=='station-filter') return;
+  stationFilter=event.target.value;
+  render();
+  root.querySelector('#station-filter').focus();
+});
 window.addEventListener('hashchange',()=>{if(db) render();root.focus();});
 window.addEventListener('storage',event=>{if(!shared&&event.key===storeKey){db=read();render();}});
 
@@ -433,11 +540,11 @@ async function start() {
       const editing=document.activeElement.closest('input,select,textarea,summary');
       if(db&&!busy&&!pendingCommand&&!editing) sync().catch(error=>{
         if(error.status===401) {showLogin();report('Your session has ended. Sign in again.',true);}
-        else report('Could not refresh the outlet. Check the server connection.',true);
+        else connection('Outlet unreachable · showing last update','offline');
       });
     },2400);
   } else {
-    try {db=read();render();}
+    try {db=read();render();connection('Browser data','local');}
     catch {root.textContent='Billon could not read browser storage.';}
   }
 }

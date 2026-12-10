@@ -3,10 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="The Billon restaurant operations demo workspace.">
+  <meta name="description" content="The Billon restaurant operations workspace.">
   <meta name="theme-color" content="#18352b">
   <title>Workspace · Billon by MADY Labs</title>
   <link rel="stylesheet" href="workspace.css">
+  <link rel="stylesheet" href="smooth-controls.css">
   <script type="module" src="app.js"></script>
 </head>
 <body>
@@ -17,27 +18,39 @@
       <span>Billon <small>by MADY Labs</small></span>
     </a>
     <nav class="workspace-nav" aria-label="Workspace sections">
-      <p class="nav-heading">Operations</p>
-      <a href="#service">Service</a>
-      <a href="#kitchen">Kitchen</a>
-      <a href="#orders">Orders</a>
-      <a href="#stock">Stock</a>
-      <a href="#menu">Menu</a>
-      <a href="#insights">Insights</a>
-      <a href="#team">Team</a>
-      <a href="#purchases">Purchases</a>
-      <a href="#cash">Cash shift</a>
-      <a href="#reconciliation">Reconciliation</a>
-      <a href="#customers">Customers</a>
-      <a href="#group">Outlet comparison</a>
-      <a href="#activity" hidden>Outlet activity</a>
+      <div class="nav-group">
+        <p class="nav-heading">Service</p>
+        <a href="#service">Service desk</a>
+        <a href="#kitchen">Kitchen</a>
+        <a href="#orders">Orders</a>
+        <a href="#customers">Customers</a>
+      </div>
+      <div class="nav-group">
+        <p class="nav-heading">Inventory</p>
+        <a href="#stock">Stock</a>
+        <a href="#menu">Menu</a>
+        <a href="#purchases">Purchases</a>
+      </div>
+      <div class="nav-group">
+        <p class="nav-heading">Back office</p>
+        <a href="#cash">Cash shift</a>
+        <a href="#payments" hidden>Payments</a>
+        <a href="#reconciliation">Reconciliation</a>
+        <a href="#insights">Insights</a>
+        <a href="#group">Outlet comparison</a>
+        <a href="#team">Team</a>
+        <a href="#activity" hidden>Outlet activity</a>
+      </div>
     </nav>
-    <p class="sidebar-footer">Restaurant workspace</p>
   </aside>
   <div class="workspace">
     <header class="workspace-bar">
       <span>Restaurant operations</span>
-      <div class="row"><span class="demo-badge">Demo workspace</span><button id="logout" class="secondary" hidden>Sign out</button></div>
+      <div class="workspace-session">
+        <span id="connection-state" class="connection-state" role="status" aria-atomic="true" hidden></span>
+        <span class="demo-badge">Demo workspace</span>
+        <button id="logout" class="secondary" hidden>Sign out</button>
+      </div>
     </header>
     <p id="notice" role="status" aria-atomic="true"></p>
     <button id="retry-action" class="secondary" hidden>Retry action</button>

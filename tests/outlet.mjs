@@ -153,6 +153,7 @@ try {
   const guestOrders=managerState.orders.filter(order=>order.table==='T3');
   assert.equal(guestOrders.length,1);
   assert.equal(guestOrders[0].status,'Draft');
+  assert.equal(guestOrders[0].guestRequested,true);
   assert.equal(guestOrders[0].tickets,undefined);
   assert.equal(guestOrders[0].lines[0].price,32500);
   assert.equal(guestOrders[0].lines[0].qty,2);

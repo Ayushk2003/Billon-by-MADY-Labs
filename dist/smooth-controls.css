@@ -1,0 +1,47 @@
+.billon-tabs [data-slot="tabs-list"] {
+  position: relative;
+  display: flex;
+  min-inline-size: 0;
+  gap: 0.125rem;
+  padding: 0.1875rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  background: var(--paper);
+}
+.billon-tabs button[data-slot="tabs-tab"] {
+  box-shadow: none;
+  position: relative;
+  z-index: 1;
+  flex: 1 1 0;
+  min-inline-size: 0;
+  min-block-size: 2.75rem;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+.billon-tabs button[data-slot="tabs-tab"]:not(:disabled):hover {
+  color: var(--ink);
+  background: transparent;
+  filter: none;
+}
+.billon-tabs button[data-slot="tabs-tab"][aria-selected="true"] {
+  color: var(--ink);
+}
+.billon-tabs button[data-slot="tabs-tab"]:focus-visible {
+  outline-offset: -3px;
+}
+.billon-tabs [data-slot="tabs-indicator"] {
+  position: absolute;
+  inset: 0 auto auto 0;
+  pointer-events: none;
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+  background: var(--white);
+  transition: transform 200ms cubic-bezier(.23, 1, .32, 1), width 200ms cubic-bezier(.23, 1, .32, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .billon-tabs [data-slot="tabs-indicator"] { transition: none; }
+}
